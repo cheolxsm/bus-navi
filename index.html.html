@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>バス行程ナビ（Google Maps版）</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700;900&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --navy: #0a1628; --navy-light: #121e33; --navy-mid: #1a2a44;
+    --white: #f0f2f5; --gray: #6b7b8f; --gray-light: #9aabb8;
+    --accent: #00d4aa; --accent-dim: #00a885;
+    --orange: #ff8844; --red: #ff5566;
+    --border: rgba(255,255,255,0.08);
+    --bg-card: rgba(18,30,51,0.7);
+    --google-blue: #4285f4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Noto Sans JP', sans-serif;
+    background: var(--navy);
+    color: var(--white);
+    min-height: 100vh;
+  }
+
+  .header {
+    padding: 16px 24px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(20px);
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(10, 22, 40, 0.9);
+    flex-wrap: wrap; gap: 10px;
+  }
+
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-icon {
+    width: 38px; height: 38px;
+    background: linear-gradient(135deg, var(--google-blue), #34a853);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+  .logo-text { font-weight: 900; font-size: 20px; letter-spacing: -0.5px; }
+  .logo-text span { color: var(--google-blue); }
+
+  .api-section { display: flex; align-items: center; gap: 8px; }
+  .api-input {
+    background: var(--navy-light); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 12px; color: var(--white);
+    font-size: 12px; font-family: 'DM Mono', monospace; width: 260px;
+  }
+  .api-input:focus { outline: none; border-color: var(--google-blue); }
+  .api-input::placeholder { color: var(--gray); }
+  .api-status {
+    width: 10px; height: 10px; border-radius: 50%; background: var(--gray);
+    transition: background 0.3s; flex-shrink: 0;
+  }
+  .api-status.active { background: #34a853; box-shadow: 0 0 10px #34a853; }
+
+  .main {
+    display: grid; grid-template-columns: 380px 1fr;
+    min-height: calc(100vh - 70px);
+  }
+
+  .sidebar {
+    border-right: 1px solid var(--border);
+    padding: 20px; display: flex; flex-direction: column; gap: 16px;
+    overflow-y: auto; max-height: calc(100vh - 70px);
+  }
+
+  .section-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 2px; color: var(--google-blue); margin-bottom: 4px;
+  }
+
+  .route-options { display: flex; gap: 8px; }
+  .route-option {
+    flex: 1; padding: 10px; border-radius: 10px;
+    background: var(--navy-light); border: 1px solid var(--border);
+    text-align: center; cursor: pointer; font-size: 12px;
+    font-weight: 500; transition: all 0.2s;
+  }
+  .route-option .icon { font-size: 20px; margin-bottom: 4px; }
+  .route-option.active {
+    border-color: var(--google-blue);
+    background: rgba(66,133,244,0.12); color: var(--google-blue);
+  }
+
+  .time-setting {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 14px; background: var(--navy-light);
+    border: 1px solid var(--border); border-radius: 10px;
+    font-size: 13px;
+  }
+  .time-input {
+    background: var(--navy-mid); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--accent); padding: 5px 8px;
+    font-family: 'DM Mono', monospace; font-size: 14px;
+  }
+  .time-input:focus { outline: none; border-color: var(--accent); }
+
+  /* Day Tabs */
+  .day-tabs {
+    display: flex; background: var(--navy-light);
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+  }
+  .day-tab {
+    flex: 1; padding: 10px 6px; text-align: center; cursor: pointer;
+    font-size: 12px; font-weight: 600; border-right: 1px solid var(--border);
+    position: relative; transition: all 0.2s;
+  }
+  .day-tab:last-child { border-right: none; }
+  .day-tab.active {
+    background: rgba(66,133,244,0.12); color: var(--google-blue);
+    box-shadow: inset 0 -3px 0 var(--google-blue);
+  }
+  .day-tab .day-tab-status { font-size: 9px; display: block; margin-top: 2px; opacity: 0.7; }
+  .day-tab .day-tab-status.done { color: var(--accent); }
+  .day-tab-add {
+    width: 40px; flex: none; font-size: 18px; color: var(--gray);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .day-tab-add:hover { color: var(--google-blue); }
+  .day-remove-btn {
+    position: absolute; top: 2px; right: 4px; font-size: 10px;
+    color: var(--gray); background: none; border: none; cursor: pointer; opacity: 0.5;
+  }
+  .day-remove-btn:hover { opacity: 1; color: var(--red); }
+
+  /* Spots */
+  .spot-list { display: flex; flex-direction: column; gap: 0; }
+  .spot-group { display: flex; flex-direction: column; }
+  .spot-connector {
+    width: 2px; height: 16px; background: var(--border);
+    margin-left: 38px;
+  }
+  .spot-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px; background: var(--bg-card);
+    border: 1px solid var(--border); border-radius: 10px;
+    transition: border-color 0.2s;
+  }
+  .spot-item:hover { border-color: rgba(66,133,244,0.3); }
+  .drag-handle { cursor: grab; color: var(--gray); font-size: 14px; opacity: 0.5; user-select: none; }
+  .drag-handle:hover { opacity: 1; }
+
+  .spot-move-btns { display: none; flex-direction: column; gap: 1px; flex-shrink: 0; }
+  .spot-move-btn {
+    width: 22px; height: 16px; border: none; background: var(--navy-mid);
+    color: var(--gray-light); font-size: 8px; cursor: pointer;
+    border-radius: 3px; padding: 0; line-height: 1;
+  }
+  .spot-move-btn:hover { background: rgba(66,133,244,0.2); color: var(--google-blue); }
+  .spot-move-btn:disabled { opacity: 0.2; cursor: default; }
+
+  .spot-number {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--google-blue), #34a853);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; flex-shrink: 0;
+  }
+  .spot-input-wrap { flex: 1; min-width: 0; }
+  .spot-input {
+    width: 100%; background: transparent; border: none;
+    border-bottom: 1px solid var(--border); color: var(--white);
+    font-size: 14px; font-family: 'Noto Sans JP', sans-serif;
+    padding: 4px 0; outline: none;
+  }
+  .spot-input:focus { border-bottom-color: var(--google-blue); }
+  .spot-input::placeholder { color: var(--gray); }
+
+  .spot-search-btn {
+    background: var(--navy-mid); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--google-blue); font-size: 13px;
+    width: 32px; height: 28px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; padding: 0; transition: all 0.2s;
+  }
+  .spot-search-btn:hover { background: rgba(66,133,244,0.15); border-color: var(--google-blue); }
+  .spot-search-btn:disabled { opacity: 0.4; cursor: wait; }
+
+  .spot-resolved { font-size: 10px; margin-top: 2px; }
+  .spot-resolved.ok { color: #34a853; }
+  .spot-resolved.err { color: var(--red); }
+  .spot-manual-badge {
+    display: inline-block; font-size: 9px; background: rgba(255,136,68,0.15);
+    color: var(--orange); padding: 1px 5px; border-radius: 3px;
+  }
+
+  .spot-stay {
+    display: flex; align-items: center; gap: 3px; flex-shrink: 0;
+  }
+  .spot-stay-input {
+    width: 42px; background: var(--navy-mid); border: 1px solid var(--border);
+    border-radius: 5px; color: var(--accent); text-align: center;
+    font-size: 12px; font-family: 'DM Mono', monospace; padding: 3px;
+  }
+  .spot-stay-label { font-size: 10px; color: var(--gray); }
+  .spot-remove {
+    width: 24px; height: 24px; border-radius: 6px; border: none;
+    background: transparent; color: var(--gray); cursor: pointer;
+    font-size: 12px; transition: all 0.2s;
+  }
+  .spot-remove:hover { background: rgba(255,85,102,0.15); color: var(--red); }
+
+  /* Buttons */
+  .btn {
+    padding: 12px 18px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--navy-light); color: var(--white);
+    font-size: 14px; font-family: 'Noto Sans JP', sans-serif;
+    cursor: pointer; transition: all 0.2s; text-align: center;
+  }
+  .btn:hover { border-color: var(--google-blue); }
+  .btn-calc {
+    background: linear-gradient(135deg, var(--google-blue), #34a853);
+    border: none; font-weight: 700; font-size: 15px; color: #fff;
+  }
+  .btn-calc:hover { opacity: 0.9; }
+  .btn-calc.loading { opacity: 0.6; cursor: wait; }
+  .btn-add { font-size: 12px; padding: 8px; }
+
+  /* Progress */
+  .progress-bar {
+    height: 3px; background: var(--navy-mid); border-radius: 2px;
+    overflow: hidden; display: none;
+  }
+  .progress-bar.active { display: block; }
+  .progress-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--google-blue), #34a853);
+    transition: width 0.3s;
+  }
+  .progress-text { font-size: 11px; color: var(--gray); min-height: 16px; display: none; }
+  .progress-text.active { display: block; }
+
+  /* Results Panel */
+  .results-panel {
+    padding: 24px; overflow-y: auto; max-height: calc(100vh - 70px);
+  }
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; min-height: 400px; text-align: center;
+    color: var(--gray);
+  }
+  .empty-icon { font-size: 64px; margin-bottom: 16px; }
+  .empty-title { font-size: 20px; font-weight: 700; color: var(--white); margin-bottom: 8px; }
+  .empty-desc { font-size: 13px; line-height: 1.8; }
+
+  .results-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 20px; flex-wrap: wrap; gap: 10px;
+  }
+  .results-title { font-size: 20px; font-weight: 900; }
+  .btn-export {
+    padding: 8px 16px; border-radius: 8px; font-size: 12px;
+    border: 1px solid var(--border); background: var(--navy-light);
+    color: var(--white); cursor: pointer;
+  }
+  .btn-export:hover { border-color: var(--google-blue); }
+
+  .results-summary {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+    margin-bottom: 24px;
+  }
+  .summary-card {
+    padding: 16px; background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  .summary-label { font-size: 11px; font-weight: 600; letter-spacing: 1.5px; color: var(--gray); margin-bottom: 6px; }
+  .summary-value { font-size: 24px; font-weight: 900; font-family: 'DM Mono', monospace; color: var(--google-blue); }
+  .summary-value.orange { color: var(--orange); }
+  .summary-unit { font-size: 12px; font-weight: 400; color: var(--gray-light); margin-left: 3px; }
+
+  #routeMap { width: 100%; height: 350px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 24px; }
+
+  .route-results { display: flex; flex-direction: column; gap: 0; }
+  .route-card {
+    padding: 16px 20px; background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 12px; display: grid; grid-template-columns: 1fr auto 1fr;
+    align-items: center; gap: 12px;
+  }
+  .route-from, .route-to { display: flex; align-items: center; gap: 10px; }
+  .route-to { justify-content: flex-end; text-align: right; }
+  .route-place-name { font-weight: 600; font-size: 14px; }
+  .route-place-num {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: var(--navy-mid); border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; flex-shrink: 0;
+  }
+  .route-info { text-align: center; min-width: 120px; }
+  .route-time { font-size: 20px; font-weight: 900; font-family: 'DM Mono', monospace; color: var(--accent); }
+  .route-distance { font-size: 12px; color: var(--gray-light); }
+  .route-arrow { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-bottom: 6px; }
+  .route-arrow-line { width: 60px; height: 2px; background: linear-gradient(90deg, var(--google-blue), #34a853); }
+  .route-arrow-head { font-size: 10px; color: #34a853; }
+  .route-connector-line { display: flex; justify-content: center; padding: 4px 0; }
+  .route-connector-line .vline { width: 2px; height: 20px; background: var(--border); }
+
+  /* Toll row */
+  .toll-row {
+    padding: 6px 12px; background: rgba(255,200,50,0.06);
+    border: 1px solid rgba(255,200,50,0.15); border-radius: 0 0 10px 10px;
+    margin-top: -6px; display: flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--gray-light); flex-wrap: wrap;
+  }
+  .toll-input {
+    background: var(--navy-mid); border: 1px solid var(--border);
+    border-radius: 5px; color: var(--white); padding: 4px 6px;
+    font-size: 11px; font-family: inherit;
+  }
+  .toll-input:focus { outline: none; border-color: var(--orange); }
+
+  /* Hotel Card */
+  .hotel-card {
+    padding: 12px; background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 10px; margin-bottom: 8px; position: relative;
+  }
+  .hotel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .hotel-nights { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--gray-light); }
+  .hotel-nights select {
+    background: var(--navy-mid); border: 1px solid var(--border); border-radius: 5px;
+    color: var(--accent); font-family: 'DM Mono', monospace; font-size: 12px; padding: 2px 6px;
+  }
+  .hotel-day-label { font-size: 11px; font-weight: 600; color: var(--orange); }
+  .hotel-fields { display: flex; flex-direction: column; gap: 6px; }
+  .hotel-field { display: flex; align-items: center; gap: 6px; }
+  .hotel-field-label { font-size: 10px; color: var(--gray); width: 32px; flex-shrink: 0; text-align: right; }
+  .hotel-field-input {
+    flex: 1; background: transparent; border: none; border-bottom: 1px solid var(--border);
+    color: var(--white); font-size: 13px; font-family: 'Noto Sans JP', sans-serif; padding: 3px 0; outline: none;
+  }
+  .hotel-field-input:focus { border-bottom-color: var(--google-blue); }
+  .hotel-search-btn {
+    padding: 4px 10px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--navy-mid); color: var(--google-blue); font-size: 11px;
+    cursor: pointer; white-space: nowrap; transition: all 0.2s;
+  }
+  .hotel-search-btn:hover { border-color: var(--google-blue); background: rgba(66,133,244,0.1); }
+  .hotel-remove {
+    position: absolute; top: 8px; right: 8px; width: 22px; height: 22px;
+    border-radius: 5px; border: none; background: transparent; color: var(--gray);
+    cursor: pointer; font-size: 12px; display: flex; align-items: center; justify-content: center;
+  }
+  .hotel-remove:hover { background: rgba(255,85,102,0.15); color: var(--red); }
+
+  /* Timetable */
+  .timetable { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 16px; }
+  .timetable th { background: var(--navy-mid); padding: 8px; text-align: left; font-size: 10px; color: var(--gray); border: 1px solid var(--border); }
+  .timetable td { padding: 8px; border: 1px solid var(--border); }
+  .td-time { font-family: 'DM Mono', monospace; font-size: 12px; color: var(--accent); white-space: nowrap; }
+  .td-place { font-weight: 600; }
+
+  /* Note */
+  .note-box {
+    font-size: 12px; color: var(--gray-light); line-height: 1.6;
+    padding: 12px 16px; background: var(--navy-light); border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  /* Modal */
+  .modal-overlay {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.7); z-index: 1000;
+    display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(4px);
+  }
+  .modal {
+    background: var(--navy-light); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px; width: 90vw; max-width: 500px;
+    max-height: 80vh; overflow-y: auto;
+  }
+  .modal-title { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+  .modal-subtitle { font-size: 12px; color: var(--gray); margin-bottom: 16px; }
+  .candidate-item {
+    padding: 12px; border: 1px solid var(--border); border-radius: 8px;
+    margin-bottom: 8px; cursor: pointer; transition: all 0.2s;
+  }
+  .candidate-item:hover { border-color: var(--google-blue); background: rgba(66,133,244,0.05); }
+  .candidate-name { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .candidate-detail { font-size: 11px; color: var(--gray); }
+  .candidate-type {
+    display: inline-block; font-size: 9px; background: rgba(66,133,244,0.15);
+    color: var(--google-blue); padding: 1px 6px; border-radius: 3px; margin-left: 6px;
+  }
+  .manual-input {
+    width: 100%; background: var(--navy-mid); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--white); padding: 10px; font-size: 13px;
+    font-family: 'Noto Sans JP', sans-serif;
+  }
+  .manual-input:focus { outline: none; border-color: var(--google-blue); }
+  .manual-input.mono { font-family: 'DM Mono', monospace; width: 120px; }
+  .manual-input-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .manual-input-row label { font-size: 12px; color: var(--gray); width: 50px; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 30px; right: 30px;
+    padding: 12px 24px; border-radius: 10px;
+    font-size: 13px; font-weight: 500; z-index: 2000;
+    opacity: 0; transform: translateY(10px);
+    transition: all 0.3s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.success { background: #34a853; color: white; }
+  .toast.error { background: var(--red); color: white; }
+  .toast.info { background: var(--google-blue); color: white; }
+
+  /* Responsive */
+  @media (max-width: 960px) {
+    .main { grid-template-columns: 1fr; }
+    .sidebar { max-height: none; border-right: none; border-bottom: 1px solid var(--border); }
+    .results-panel { max-height: none; }
+    .results-summary { grid-template-columns: repeat(2, 1fr); }
+    .route-card { grid-template-columns: 1fr; gap: 8px; padding: 14px; }
+    .route-from, .route-to { justify-content: flex-start; text-align: left; }
+    .route-info { flex-direction: row; justify-content: center; gap: 12px; min-width: auto; }
+  }
+  @media (max-width: 600px) {
+    .header { padding: 10px 14px; }
+    .logo-icon { width: 32px; height: 32px; font-size: 15px; }
+    .logo-text { font-size: 16px; }
+    .api-section { flex-wrap: wrap; }
+    .api-input { width: 100%; font-size: 11px; }
+    .sidebar { padding: 14px; gap: 12px; }
+    .spot-item { padding: 8px; gap: 6px; }
+    .btn-calc { font-size: 14px; padding: 12px; }
+    .results-panel { padding: 14px; }
+    .results-summary { grid-template-columns: 1fr 1fr; }
+    #routeMap { height: 220px; }
+    .route-card { grid-template-columns: 1fr; gap: 6px; padding: 12px; }
+    .route-arrow { display: none; }
+    .drag-handle { display: none; }
+    .spot-move-btns { display: flex; }
+    .modal { padding: 18px; width: 95vw; }
+  }
+  @media (max-width: 380px) {
+    .logo-text { font-size: 14px; }
+    .results-summary { grid-template-columns: 1fr; }
+  }
+  @media print {
+    body { background: white; color: #222; }
+    .header, .sidebar { display: none; }
+    .results-panel { max-height: none; padding: 20px; }
+    #routeMap { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <div class="logo">
+      <div class="logo-icon">🚌</div>
+      <div class="logo-text">バス行程<span>ナビ</span></div>
+    </div>
+    <div class="api-section">
+      <input type="password" class="api-input" id="apiKey" placeholder="Google Maps APIキー（必須）" />
+      <div class="api-status" id="apiStatus"></div>
+    </div>
+  </header>
+
+  <div class="main">
+    <aside class="sidebar">
+      <div>
+        <div class="section-title">日程</div>
+        <div class="day-tabs" id="dayTabs"></div>
+      </div>
+
+      <div>
+        <div class="section-title">道路種別</div>
+        <div class="route-options">
+          <div class="route-option active" data-mode="highway" onclick="setRouteMode('highway')">
+            <div class="icon">🛣️</div>最短経路
+          </div>
+          <div class="route-option" data-mode="normal" onclick="setRouteMode('normal')">
+            <div class="icon">🏙️</div>一般道優先
+          </div>
+        </div>
+      </div>
+
+      <div class="time-setting">
+        <label>出発時刻</label>
+        <input type="time" class="time-input" id="startTime" value="08:00" onchange="curDay().startTime = this.value" />
+      </div>
+
+      <div>
+        <div class="section-title">地点リスト（ドラッグで並替え可）</div>
+        <div class="spot-list" id="spotList"></div>
+      </div>
+
+      <button class="btn btn-add" onclick="addSpot()">＋ 地点を追加</button>
+
+      <div class="progress-bar" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-text" id="progressText"></div>
+
+      <button class="btn btn-calc" id="calcBtn" onclick="calculate()">🔍 移動時間を計算</button>
+
+      <div>
+        <div class="section-title">🏨 宿泊施設</div>
+        <div id="hotelSection"></div>
+        <button class="btn btn-add" onclick="addHotel()" style="margin-top:8px;">＋ 宿泊施設を追加</button>
+      </div>
+
+      <div class="note-box">
+        💡 <b>Google Maps API版</b><br>
+        Places APIで施設名検索、Directions APIでルート計算、Google Mapsで地図表示。すべてGoogleの実測データで高精度な行程を作成できます。
+      </div>
+    </aside>
+
+    <div class="results-panel" id="resultsPanel">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">🗺️</div>
+        <div class="empty-title">行程を作成しましょう</div>
+        <div class="empty-desc">
+          APIキーを入力し、地名・住所・施設名を入力して<br>
+          🔍ボタンで検索 → 「移動時間を計算」をクリック
+        </div>
+      </div>
+      <div id="resultsContent" style="display:none;"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// =========================================
+// State
+// =========================================
+let days = [];
+let currentDayIdx = 0;
+let routeMode = 'highway';
+let spotIdCounter = 0;
+let draggedId = null;
+let hotelIdCounter = 0;
+let gmap = null;
+let gDirectionsRenderer = null;
+
+function curDay() { return days[currentDayIdx]; }
+function curSpots() { return curDay().spots; }
+function curResults() { return curDay().results; }
+
+// =========================================
+// Google Maps API
+// =========================================
+let _googleLoaded = false;
+let _googleLoading = false;
+
+function getApiKey() { return (document.getElementById('apiKey').value || '').trim(); }
+
+function loadGoogleMapsAPI() {
+  return new Promise((resolve, reject) => {
+    const apiKey = getApiKey();
+    if (!apiKey) { reject(new Error('APIキーを入力してください')); return; }
+    if (_googleLoaded && window.google && window.google.maps) { resolve(); return; }
+    if (_googleLoading) {
+      const check = setInterval(() => {
+        if (window.google && window.google.maps) { clearInterval(check); _googleLoaded = true; resolve(); }
+      }, 200);
+      setTimeout(() => { clearInterval(check); reject(new Error('API読み込みタイムアウト')); }, 15000);
+      return;
+    }
+    _googleLoading = true;
+    const script = document.createElement('script');
+    script.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(apiKey) + '&libraries=places&language=ja';
+    script.onload = () => { setTimeout(() => { _googleLoaded = true; _googleLoading = false; resolve(); }, 300); };
+    script.onerror = () => { _googleLoading = false; reject(new Error('API読み込み失敗。キーを確認してください')); };
+    document.head.appendChild(script);
+  });
+}
+
+// =========================================
+// Places API で地点検索
+// =========================================
+async function searchPlace(query) {
+  await loadGoogleMapsAPI();
+  return new Promise((resolve) => {
+    const timeout = setTimeout(() => resolve([]), 10000);
+    const service = new google.maps.places.PlacesService(document.createElement('div'));
+    service.textSearch({
+      query: query,
+      region: 'jp',
+      language: 'ja'
+    }, (results, status) => {
+      clearTimeout(timeout);
+      if (status === google.maps.places.PlacesServiceStatus.OK && results) {
+        resolve(results.slice(0, 5).map(r => ({
+          name: r.name || '',
+          address: r.formatted_address || '',
+          lat: r.geometry.location.lat(),
+          lon: r.geometry.location.lng(),
+          types: r.types || [],
+          placeId: r.place_id || ''
+        })));
+      } else {
+        resolve([]);
+      }
+    });
+  });
+}
+
+// =========================================
+// Directions API でルート取得
+// =========================================
+async function fetchRoute(fromSpot, toSpot) {
+  await loadGoogleMapsAPI();
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('ルート取得タイムアウト')), 30000);
+    try {
+      const service = new google.maps.DirectionsService();
+      service.route({
+        origin: new google.maps.LatLng(fromSpot.lat, fromSpot.lon),
+        destination: new google.maps.LatLng(toSpot.lat, toSpot.lon),
+        travelMode: google.maps.TravelMode.DRIVING,
+        avoidHighways: routeMode === 'normal',
+        region: 'jp'
+      }, (result, status) => {
+        clearTimeout(timeout);
+        if (status === 'OK' && result.routes.length > 0) {
+          const leg = result.routes[0].legs[0];
+          const path = result.routes[0].overview_path || [];
+          const coords = [];
+          try { path.forEach(p => coords.push({lat: p.lat(), lng: p.lng()})); } catch(e) {}
+
+          // IC名・高速道路名の抽出
+          let hwNames = [], entryIC = '', exitIC = '', onHW = false;
+          try {
+            (leg.steps || []).forEach(step => {
+              const inst = (step.instructions || '').replace(/<[^>]*>/g, '');
+              const bolds = (step.instructions || '').match(/<b>([^<]+)<\/b>/g) || [];
+              bolds.forEach(b => {
+                const t = b.replace(/<\/?b>/g, '').trim();
+                if (/高速|自動車道|有料|expwy|道央道|道東道|東北道|関越道|東名|名神|中央道|北陸道|山陽道|九州道|首都高/i.test(t) && hwNames.indexOf(t) === -1) hwNames.push(t);
+              });
+              const ics = inst.match(/[\u3000-\u9FFFa-zA-Z0-9ぁ-ん]+(?:IC|ＩＣ)/g) || [];
+              if (!onHW && /入口|合流|に入る|料金所/.test(inst)) { onHW = true; if (ics.length && !entryIC) entryIC = ics[0]; }
+              if (onHW && /出口|を出る|降りる/.test(inst)) { if (ics.length) exitIC = ics[ics.length-1]; onHW = false; }
+            });
+          } catch(e) {}
+
+          resolve({
+            duration: leg.duration.value,
+            distance: leg.distance.value,
+            durationText: leg.duration.text,
+            distanceText: leg.distance.text,
+            path: coords,
+            summary: result.routes[0].summary || '',
+            tollway: hwNames.join(' / '),
+            entryIC: entryIC,
+            exitIC: exitIC,
+            directionsResult: result
+          });
+        } else {
+          reject(new Error('ルート取得失敗: ' + status));
+        }
+      });
+    } catch(e) {
+      clearTimeout(timeout);
+      reject(new Error('リクエストエラー: ' + e.message));
+    }
+  });
+}
+
+// =========================================
+// Init
+// =========================================
+function init() {
+  addDayData();
+  renderDayTabs();
+  addSpot(); addSpot(); addSpot();
+  renderHotels();
+
+  const apiKeyInput = document.getElementById('apiKey');
+  const apiStatus = document.getElementById('apiStatus');
+  apiKeyInput.addEventListener('input', function() {
+    apiStatus.classList.toggle('active', this.value.trim().length > 10);
+  });
+}
+
+function addDayData() {
+  days.push({ dayNum: days.length + 1, spots: [], results: [], startTime: '08:00', hotels: [] });
+}
+
+function setRouteMode(mode) {
+  routeMode = mode;
+  document.querySelectorAll('.route-option').forEach(el => el.classList.toggle('active', el.dataset.mode === mode));
+}
+
+// =========================================
+// Toast
+// =========================================
+function showToast(msg, type) {
+  const t = document.getElementById('toast');
+  t.className = 'toast ' + (type || 'info') + ' show';
+  t.textContent = msg;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 3500);
+}
+
+// =========================================
+// Day Tabs
+// =========================================
+function renderDayTabs() {
+  const c = document.getElementById('dayTabs');
+  c.innerHTML = '';
+  days.forEach((d, i) => {
+    const tab = document.createElement('div');
+    tab.className = 'day-tab' + (i === currentDayIdx ? ' active' : '');
+    const hasResults = d.results && d.results.length > 0;
+    tab.innerHTML = d.dayNum + '日目' + (hasResults ? '<span class="day-tab-status done">✓ 計算済</span>' : '<span class="day-tab-status">' + d.spots.filter(s=>s.name.trim()).length + '地点</span>');
+    if (days.length > 1) {
+      const rm = document.createElement('button');
+      rm.className = 'day-remove-btn';
+      rm.textContent = '✕';
+      rm.addEventListener('click', (e) => { e.stopPropagation(); removeDayTab(i); });
+      tab.appendChild(rm);
+    }
+    tab.addEventListener('click', () => switchDay(i));
+    c.appendChild(tab);
+  });
+  const addTab = document.createElement('div');
+  addTab.className = 'day-tab day-tab-add';
+  addTab.textContent = '+';
+  addTab.addEventListener('click', () => { addDayData(); switchDay(days.length - 1); });
+  c.appendChild(addTab);
+}
+
+function switchDay(idx) {
+  currentDayIdx = idx;
+  document.getElementById('startTime').value = curDay().startTime || '08:00';
+  renderDayTabs(); renderSpots(); renderHotels();
+  if (curResults().length > 0) {
+    renderResults();
+  } else {
+    document.getElementById('emptyState').style.display = '';
+    document.getElementById('resultsContent').style.display = 'none';
+  }
+}
+
+function removeDayTab(idx) {
+  if (days.length <= 1) return;
+  days.splice(idx, 1);
+  days.forEach((d, i) => d.dayNum = i + 1);
+  if (currentDayIdx >= days.length) currentDayIdx = days.length - 1;
+  switchDay(currentDayIdx);
+}
+
+// =========================================
+// Spot Management
+// =========================================
+function addSpot() {
+  curSpots().push({ id: ++spotIdCounter, name: '', stay: 60, lat: null, lon: null, resolvedName: '' });
+  renderSpots();
+}
+
+function removeSpot(id) {
+  if (curSpots().length <= 2) { showToast('最低2地点は必要です', 'error'); return; }
+  curDay().spots = curSpots().filter(s => s.id !== id);
+  renderSpots();
+}
+
+function moveSpot(id, dir) {
+  const spots = curSpots();
+  const idx = spots.findIndex(s => s.id === id);
+  const ni = idx + dir;
+  if (ni < 0 || ni >= spots.length) return;
+  const [m] = spots.splice(idx, 1);
+  spots.splice(ni, 0, m);
+  renderSpots();
+}
+
+function updateSpotName(id, val) {
+  const s = curSpots().find(s => s.id === id);
+  if (s) { s.name = val; s.lat = null; s.lon = null; s.resolvedName = ''; s._error = false; }
+}
+
+function renderSpots() {
+  const spots = curSpots();
+  const list = document.getElementById('spotList');
+  list.innerHTML = '';
+  spots.forEach((spot, i) => {
+    const group = document.createElement('div');
+    group.className = 'spot-group';
+    const item = document.createElement('div');
+    item.className = 'spot-item';
+    item.draggable = true;
+    item.dataset.id = spot.id;
+
+    item.addEventListener('dragstart', e => { draggedId = spot.id; item.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+    item.addEventListener('dragend', () => { item.classList.remove('dragging'); document.querySelectorAll('.spot-item').forEach(el => el.classList.remove('drag-over')); draggedId = null; });
+    item.addEventListener('dragover', e => { e.preventDefault(); if (draggedId !== spot.id) item.classList.add('drag-over'); });
+    item.addEventListener('dragleave', () => item.classList.remove('drag-over'));
+    item.addEventListener('drop', e => {
+      e.preventDefault(); item.classList.remove('drag-over');
+      if (draggedId === null || draggedId === spot.id) return;
+      const fi = spots.findIndex(s => s.id === draggedId);
+      const ti = spots.findIndex(s => s.id === spot.id);
+      const [m] = spots.splice(fi, 1); spots.splice(ti, 0, m);
+      renderSpots();
+    });
+
+    const dh = document.createElement('span'); dh.className = 'drag-handle'; dh.textContent = '⠿';
+    const mw = document.createElement('span'); mw.className = 'spot-move-btns';
+    const ub = document.createElement('button'); ub.className = 'spot-move-btn'; ub.textContent = '▲'; ub.disabled = i === 0;
+    ub.addEventListener('click', e => { e.stopPropagation(); moveSpot(spot.id, -1); });
+    const db = document.createElement('button'); db.className = 'spot-move-btn'; db.textContent = '▼'; db.disabled = i === spots.length - 1;
+    db.addEventListener('click', e => { e.stopPropagation(); moveSpot(spot.id, 1); });
+    mw.appendChild(ub); mw.appendChild(db);
+
+    const num = document.createElement('div'); num.className = 'spot-number'; num.textContent = i + 1;
+    const iw = document.createElement('div'); iw.className = 'spot-input-wrap';
+    const ni = document.createElement('input'); ni.className = 'spot-input';
+    ni.placeholder = '施設名・住所を入力 → 🔍で検索';
+    ni.value = spot.name;
+    let isComp = false;
+    ni.addEventListener('compositionstart', () => { isComp = true; });
+    ni.addEventListener('compositionend', e => { isComp = false; updateSpotName(spot.id, e.target.value); });
+    ni.addEventListener('input', e => { if (!isComp) updateSpotName(spot.id, e.target.value); });
+    iw.appendChild(ni);
+
+    // 🔍 検索ボタン
+    const sb = document.createElement('button'); sb.className = 'spot-search-btn'; sb.textContent = '🔍';
+    sb.addEventListener('click', async () => {
+      if (!spot.name.trim()) { showToast('地名を入力してから検索', 'error'); return; }
+      if (!getApiKey()) { showToast('APIキーを入力してください', 'error'); return; }
+      sb.textContent = '…'; sb.disabled = true;
+      try {
+        const results = await searchPlace(spot.name);
+        if (results.length === 0) {
+          showToast('見つかりません。住所で試してください', 'error');
+        } else if (results.length === 1) {
+          spot.lat = results[0].lat; spot.lon = results[0].lon;
+          spot.resolvedName = results[0].name + ' (' + results[0].address + ')';
+          spot._error = false;
+        } else {
+          const chosen = await showPlacesModal(spot.name, results);
+          if (chosen) {
+            spot.lat = chosen.lat; spot.lon = chosen.lon;
+            spot.resolvedName = chosen.name + ' (' + chosen.address + ')';
+            spot._error = false;
+          }
+        }
+      } catch(e) { showToast('検索エラー: ' + e.message, 'error'); }
+      sb.textContent = '🔍'; sb.disabled = false;
+      renderSpots();
+    });
+    iw.appendChild(sb);
+
+    if (spot.resolvedName) {
+      const r = document.createElement('div'); r.className = 'spot-resolved ok';
+      r.textContent = '✓ ' + spot.resolvedName; iw.appendChild(r);
+    } else if (spot._error) {
+      const r = document.createElement('div'); r.className = 'spot-resolved err';
+      r.textContent = '✗ 見つかりません'; iw.appendChild(r);
+    }
+
+    const sd = document.createElement('div'); sd.className = 'spot-stay';
+    const si = document.createElement('input'); si.className = 'spot-stay-input'; si.type = 'number'; si.min = '0'; si.step = '5'; si.value = spot.stay;
+    si.addEventListener('input', () => { const s = curSpots().find(s => s.id === spot.id); if (s) s.stay = parseInt(si.value) || 0; });
+    const sl = document.createElement('span'); sl.className = 'spot-stay-label'; sl.textContent = '分';
+    sd.appendChild(si); sd.appendChild(sl);
+
+    const rb = document.createElement('button'); rb.className = 'spot-remove'; rb.textContent = '✕';
+    rb.addEventListener('click', () => removeSpot(spot.id));
+
+    item.appendChild(dh); item.appendChild(mw); item.appendChild(num); item.appendChild(iw); item.appendChild(sd); item.appendChild(rb);
+    group.appendChild(item);
+    if (i < spots.length - 1) { const cn = document.createElement('div'); cn.className = 'spot-connector'; group.appendChild(cn); }
+    list.appendChild(group);
+  });
+}
+
+// =========================================
+// Places候補選択モーダル
+// =========================================
+function showPlacesModal(query, places) {
+  return new Promise(resolve => {
+    const ov = document.createElement('div'); ov.className = 'modal-overlay';
+    const m = document.createElement('div'); m.className = 'modal';
+    let html = '<div class="modal-title">「' + escapeHtml(query) + '」の候補</div><div class="modal-subtitle">正しい場所を選択してください</div>';
+    places.forEach((p, i) => {
+      html += '<div class="candidate-item" data-idx="' + i + '"><div class="candidate-name">' + escapeHtml(p.name) + '</div><div class="candidate-detail">' + escapeHtml(p.address) + '</div></div>';
+    });
+    html += '<div style="margin-top:16px;"><div class="modal-subtitle">手動で緯度・経度を入力</div>';
+    html += '<div class="manual-input-row"><label>緯度</label><input class="manual-input mono" id="mLat" placeholder="35.0000" /></div>';
+    html += '<div class="manual-input-row"><label>経度</label><input class="manual-input mono" id="mLon" placeholder="135.0000" /></div>';
+    html += '<button class="btn" id="mOk" style="width:100%;margin-top:8px;">手動座標で確定</button></div>';
+    html += '<button class="btn" id="mCancel" style="width:100%;margin-top:8px;color:var(--gray);">キャンセル</button>';
+    m.innerHTML = html;
+    ov.appendChild(m);
+    document.body.appendChild(ov);
+
+    m.querySelectorAll('.candidate-item').forEach(el => {
+      el.addEventListener('click', () => { ov.remove(); resolve(places[parseInt(el.dataset.idx)]); });
+    });
+    m.querySelector('#mOk').addEventListener('click', () => {
+      const lat = parseFloat(m.querySelector('#mLat').value);
+      const lon = parseFloat(m.querySelector('#mLon').value);
+      if (isNaN(lat) || isNaN(lon)) { showToast('有効な座標を入力', 'error'); return; }
+      ov.remove(); resolve({ name: '手動入力', address: lat.toFixed(4)+','+lon.toFixed(4), lat, lon });
+    });
+    m.querySelector('#mCancel').addEventListener('click', () => { ov.remove(); resolve(null); });
+    ov.addEventListener('click', e => { if (e.target === ov) { ov.remove(); resolve(null); } });
+  });
+}
+
+// =========================================
+// Hotel Management
+// =========================================
+function addHotel() {
+  curDay().hotels.push({ id: ++hotelIdCounter, name: '', address: '', tel: '', nights: 1, dayStart: curDay().dayNum });
+  renderHotels();
+}
+function removeHotel(id) { curDay().hotels = curDay().hotels.filter(h => h.id !== id); renderHotels(); }
+function updateHotelField(id, f, v) { const h = curDay().hotels.find(h => h.id === id); if (h) h[f] = v; }
+function updateHotelNights(id, v) { const h = curDay().hotels.find(h => h.id === id); if (h) h.nights = parseInt(v) || 1; renderHotels(); }
+
+function renderHotels() {
+  const c = document.getElementById('hotelSection');
+  if (!c) return;
+  const hotels = curDay().hotels || [];
+  if (hotels.length === 0) { c.innerHTML = '<div style="font-size:11px;color:var(--gray);padding:4px 0;">宿泊施設未登録</div>'; return; }
+  c.innerHTML = '';
+  hotels.forEach(hotel => {
+    const card = document.createElement('div'); card.className = 'hotel-card';
+    const maxN = Math.max(1, days.length - currentDayIdx);
+    let opts = '';
+    for (let n = 1; n <= maxN; n++) opts += '<option value="'+n+'"'+(hotel.nights===n?' selected':'')+'>'+n+'泊</option>';
+    let nl = curDay().dayNum + '日目泊';
+    if (hotel.nights > 1) nl = curDay().dayNum + '〜' + (curDay().dayNum + hotel.nights - 1) + '日目（' + hotel.nights + '連泊）';
+    card.innerHTML =
+      '<button class="hotel-remove" onclick="removeHotel('+hotel.id+')">✕</button>' +
+      '<div class="hotel-header"><span class="hotel-day-label">🏨 '+nl+'</span><div class="hotel-nights"><select onchange="updateHotelNights('+hotel.id+',this.value)">'+opts+'</select></div></div>' +
+      '<div class="hotel-fields">' +
+      '<div class="hotel-field"><span class="hotel-field-label">施設</span><input class="hotel-field-input" placeholder="ホテル名" value="'+escapeHtml(hotel.name)+'" oninput="updateHotelField('+hotel.id+',\'name\',this.value)" /><button class="hotel-search-btn" onclick="searchHotelPlace('+hotel.id+')">🔍</button></div>' +
+      '<div class="hotel-field"><span class="hotel-field-label">住所</span><input class="hotel-field-input" placeholder="住所" value="'+escapeHtml(hotel.address)+'" oninput="updateHotelField('+hotel.id+',\'address\',this.value)" /></div>' +
+      '<div class="hotel-field"><span class="hotel-field-label">TEL</span><input class="hotel-field-input" placeholder="電話番号" value="'+escapeHtml(hotel.tel)+'" oninput="updateHotelField('+hotel.id+',\'tel\',this.value)" /></div></div>';
+    c.appendChild(card);
+  });
+}
+
+async function searchHotelPlace(id) {
+  const h = curDay().hotels.find(h => h.id === id);
+  if (!h || !h.name.trim()) { showToast('ホテル名を入力してください', 'error'); return; }
+  if (!getApiKey()) { showToast('APIキーを入力してください', 'error'); return; }
+  showToast('🔍 検索中...', 'info');
+  try {
+    const results = await searchPlace(h.name + ' ホテル 旅館');
+    if (results.length > 0) {
+      h.address = results[0].address;
+      h.name = results[0].name || h.name;
+      renderHotels();
+      showToast('住所を取得しました', 'success');
+    } else { showToast('見つかりません', 'error'); }
+  } catch(e) { showToast('検索エラー', 'error'); }
+}
+
+// =========================================
+// Calculate
+// =========================================
+async function calculate() {
+  if (!getApiKey()) { showToast('APIキーを入力してください', 'error'); return; }
+
+  const spots = curSpots();
+  const named = spots.filter(s => s.name.trim());
+  if (named.length < 2) { showToast('2つ以上の地点を入力してください', 'error'); return; }
+
+  curDay().startTime = document.getElementById('startTime').value || '08:00';
+  const btn = document.getElementById('calcBtn');
+  const pBar = document.getElementById('progressBar');
+  const pFill = document.getElementById('progressFill');
+  const pText = document.getElementById('progressText');
+
+  btn.disabled = true; btn.classList.add('loading');
+  pBar.classList.add('active'); pText.classList.add('active');
+
+  const total = named.length + (named.length - 1);
+  let step = 0;
+  function progress(msg) { step++; pFill.style.width = Math.round((step/total)*100)+'%'; pText.textContent = msg; }
+
+  try {
+    // Step 1: Geocode (Places API)
+    for (let i = 0; i < named.length; i++) {
+      if (!named[i].lat || !named[i].lon) {
+        progress('📍 ' + named[i].name + ' を検索中...');
+        const results = await searchPlace(named[i].name);
+        if (results.length > 0) {
+          named[i].lat = results[0].lat; named[i].lon = results[0].lon;
+          named[i].resolvedName = results[0].name + ' (' + results[0].address + ')';
+          named[i]._error = false;
+        } else {
+          named[i]._error = true;
+          showToast(named[i].name + ' が見つかりません。🔍で事前検索してください', 'error');
+          btn.disabled = false; btn.classList.remove('loading');
+          pBar.classList.remove('active'); pText.classList.remove('active');
+          renderSpots();
+          return;
+        }
+        if (i < named.length - 1) await new Promise(r => setTimeout(r, 200));
+      } else {
+        progress('📍 ' + named[i].name + ' ✓');
+      }
+    }
+    renderSpots();
+
+    // Step 2: Routes (Directions API)
+    curDay().results = [];
+    const results = curDay().results;
+
+    for (let i = 0; i < named.length - 1; i++) {
+      progress('🚌 ' + named[i].name + ' → ' + named[i+1].name);
+      try {
+        const rd = await fetchRoute(named[i], named[i+1]);
+        results.push({
+          from: named[i], to: named[i+1], fromIndex: i, toIndex: i+1,
+          duration: rd.duration, durationText: rd.durationText,
+          distance: rd.distance, distanceText: rd.distanceText,
+          path: rd.path, summary: rd.summary,
+          tollway: rd.tollway, entryIC: rd.entryIC, exitIC: rd.exitIC,
+          toll: 0, directionsResult: rd.directionsResult
+        });
+      } catch(e) {
+        results.push({ from: named[i], to: named[i+1], fromIndex: i, toIndex: i+1, error: e.message });
+      }
+      if (i < named.length - 2) await new Promise(r => setTimeout(r, 200));
+    }
+
+    showToast(curDay().dayNum + '日目の計算完了！', 'success');
+    renderDayTabs();
+    renderResults();
+
+  } catch(e) {
+    showToast('計算エラー: ' + e.message, 'error');
+  }
+
+  btn.disabled = false; btn.classList.remove('loading');
+  pBar.classList.remove('active'); pText.classList.remove('active');
+  pFill.style.width = '0%';
+}
+
+// =========================================
+// Render Results
+// =========================================
+function renderResults() {
+  const results = curResults();
+  const named = curSpots().filter(s => s.name.trim());
+  document.getElementById('emptyState').style.display = 'none';
+  const content = document.getElementById('resultsContent');
+  content.style.display = 'block';
+
+  const totalDur = results.reduce((s, r) => s + (r.duration || 0), 0);
+  const totalDist = results.reduce((s, r) => s + (r.distance || 0), 0);
+  const totalStay = named.reduce((s, sp) => s + (sp.stay || 0), 0);
+
+  const startStr = document.getElementById('startTime').value || '08:00';
+  const [sH, sM] = startStr.split(':').map(Number);
+  let cur = sH * 60 + sM;
+
+  let rows = '';
+  named.forEach((sp, i) => {
+    const at = fmtTime(cur), dt = fmtTime(cur + sp.stay);
+    rows += '<tr><td class="td-time">'+at+'</td><td class="td-place">📍 '+escapeHtml(sp.name)+'</td><td>'+sp.stay+'分</td><td class="td-time">'+dt+'</td></tr>';
+    cur += sp.stay;
+    if (i < results.length && !results[i].error) {
+      const r = results[i], mm = roundUp5(r.duration);
+      rows += '<tr style="background:rgba(66,133,244,0.05);"><td class="td-time">'+fmtTime(cur)+'</td><td>🚌 '+escapeHtml(r.from.name)+' → '+escapeHtml(r.to.name)+'</td><td>'+fmtDur(r.duration)+'</td><td class="td-time">'+fmtTime(cur+mm)+'</td></tr>';
+      cur += mm;
+    }
+  });
+
+  let cards = '';
+  results.forEach((r, i) => {
+    if (r.error) {
+      cards += '<div class="route-card" style="border-color:var(--red);"><div style="grid-column:1/-1;color:var(--red);">❌ '+escapeHtml(r.from.name)+' → '+escapeHtml(r.to.name)+': '+escapeHtml(r.error)+'</div></div>';
+    } else {
+      cards += '<div class="route-card"><div class="route-from"><div class="route-place-num">'+(r.fromIndex+1)+'</div><div class="route-place-name">'+escapeHtml(r.from.name)+'</div></div>';
+      cards += '<div class="route-info"><div class="route-arrow"><div class="route-arrow-line"></div><div class="route-arrow-head">▶</div></div>';
+      cards += '<div class="route-time">'+fmtDur(r.duration)+'</div><div class="route-distance">'+r.distanceText+'</div>';
+      cards += '<div style="font-size:10px;color:var(--gray);margin-top:2px;"><span style="color:#4285f4;">Google Maps</span></div></div>';
+      cards += '<div class="route-to"><div class="route-place-name">'+escapeHtml(r.to.name)+'</div><div class="route-place-num">'+(r.toIndex+1)+'</div></div></div>';
+      // Toll row
+      cards += '<div class="toll-row"><span style="color:var(--orange);font-weight:600;">🛣</span>';
+      cards += '<input type="text" class="toll-input" style="width:80px;" placeholder="乗車IC" value="'+escapeHtml(r.entryIC||'')+'" oninput="updateToll('+i+',\'entryIC\',this.value)" />';
+      cards += '<span style="color:var(--gray);">→</span>';
+      cards += '<input type="text" class="toll-input" style="width:80px;" placeholder="降車IC" value="'+escapeHtml(r.exitIC||'')+'" oninput="updateToll('+i+',\'exitIC\',this.value)" />';
+      cards += '<input type="text" class="toll-input" style="flex:1;min-width:80px;" placeholder="道路名" value="'+escapeHtml(r.tollway||'')+'" oninput="updateToll('+i+',\'tollway\',this.value)" />';
+      cards += '<span>¥</span><input type="number" class="toll-input" style="width:70px;color:var(--accent);text-align:right;font-family:DM Mono,monospace;" placeholder="0" value="'+(r.toll||'')+'" oninput="updateToll('+i+',\'toll\',this.value)" /></div>';
+    }
+    if (i < results.length - 1) cards += '<div class="route-connector-line"><div class="vline"></div></div>';
+  });
+
+  content.innerHTML =
+    '<div class="results-header"><div class="results-title">🚌 行程計算結果</div><div style="display:flex;gap:8px;"><button class="btn btn-export" onclick="exportCSV()">📄 CSV</button><button class="btn btn-export" onclick="showItineraryExportModal()" style="background:linear-gradient(135deg,#4285f4,#34a853);color:#fff;border:none;font-weight:700;">📋 行程表</button></div></div>' +
+    '<div class="results-summary">' +
+    '<div class="summary-card"><div class="summary-label">総移動時間</div><div class="summary-value">'+fmtDur(totalDur)+'</div></div>' +
+    '<div class="summary-card"><div class="summary-label">総移動距離</div><div class="summary-value">'+(totalDist/1000).toFixed(1)+'<span class="summary-unit">km</span></div></div>' +
+    '<div class="summary-card"><div class="summary-label">行程時間</div><div class="summary-value orange">'+fmtDur(totalDur + totalStay*60)+'</div></div></div>' +
+    '<div class="section-title" style="margin-bottom:12px;">📋 タイムテーブル</div>' +
+    '<table class="timetable"><thead><tr><th>到着</th><th>行程</th><th>所要/滞在</th><th>出発</th></tr></thead><tbody>'+rows+'</tbody></table>' +
+    '<div id="routeMap"></div>' +
+    '<div class="section-title" style="margin-bottom:12px;">🗺️ 区間詳細</div>' +
+    '<div class="route-results">'+cards+'</div>';
+
+  // Google Map表示
+  renderGoogleMap(named, results);
+}
+
+function renderGoogleMap(named, results) {
+  const mapEl = document.getElementById('routeMap');
+  if (!mapEl || typeof google === 'undefined') { if(mapEl) mapEl.style.display='none'; return; }
+  mapEl.style.display = '';
+
+  gmap = new google.maps.Map(mapEl, { zoom: 7, center: { lat: 36.5, lng: 138 }, mapTypeControl: false });
+  const bounds = new google.maps.LatLngBounds();
+
+  // マーカー
+  named.forEach((sp, i) => {
+    if (!sp.lat || !sp.lon) return;
+    const pos = { lat: sp.lat, lng: sp.lon };
+    new google.maps.Marker({
+      position: pos, map: gmap,
+      label: { text: String(i+1), color: '#fff', fontWeight: 'bold', fontSize: '12px' },
+      title: sp.name
+    });
+    bounds.extend(pos);
+  });
+
+  // ルート描画
+  const colors = ['#4285f4', '#ea4335', '#34a853', '#fbbc05', '#ff6d01', '#46bdc6'];
+  results.forEach((r, i) => {
+    if (r.error || !r.path || r.path.length === 0) return;
+    new google.maps.Polyline({
+      path: r.path, map: gmap,
+      strokeColor: colors[i % colors.length], strokeWeight: 4, strokeOpacity: 0.8
+    });
+    r.path.forEach(p => bounds.extend(p));
+  });
+
+  if (!bounds.isEmpty()) gmap.fitBounds(bounds, 50);
+}
+
+function updateToll(idx, field, val) {
+  const r = curResults()[idx];
+  if (r) { if (field === 'toll') r.toll = parseInt(val) || 0; else r[field] = val; }
+}
+
+// =========================================
+// Utility
+// =========================================
+// 秒→分（5分単位切り上げ）
+function roundUp5(sec) {
+  const min = Math.ceil(sec / 60);
+  return Math.ceil(min / 5) * 5;
+}
+function fmtDur(sec) {
+  const totalMin = roundUp5(sec);
+  const h = Math.floor(totalMin / 60), m = totalMin % 60;
+  return h > 0 ? h + '時間' + (m > 0 ? m + '分' : '') : m + '分';
+}
+function fmtTime(min) {
+  const h = Math.floor(min / 60) % 24, m = min % 60;
+  return String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0');
+}
+function escapeHtml(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// =========================================
+// CSV Export
+// =========================================
+function exportCSV() {
+  let csv = '\uFEFF日目,No,到着,出発,内容,所要/滞在,距離\n';
+  days.forEach(day => {
+    const named = day.spots.filter(s => s.name.trim());
+    const results = day.results;
+    const [sH,sM] = (day.startTime||'08:00').split(':').map(Number);
+    let cur = sH*60+sM, rn = 1;
+    named.forEach((sp, i) => {
+      csv += day.dayNum+','+rn+++','+fmtTime(cur)+','+fmtTime(cur+sp.stay)+','+sp.name+','+sp.stay+'分,—\n';
+      cur += sp.stay;
+      if (i < results.length && !results[i].error) {
+        const r = results[i], mm = roundUp5(r.duration);
+        csv += day.dayNum+',,'+fmtTime(cur)+','+fmtTime(cur+mm)+',🚌 '+r.from.name+'→'+r.to.name+','+fmtDur(r.duration)+','+r.distanceText+'\n';
+        cur += mm;
+      }
+    });
+  });
+  const blob = new Blob([csv], {type:'text/csv'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'itinerary.csv'; a.click();
+}
+
+// Start
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', function() { try { init(); } catch(e) { console.error('init error:', e); } });
+} else {
+  try { init(); } catch(e) { console.error('init error:', e); }
+}
+</script>
+<script>
+// =========================================
+// 行程表エディタ（showItineraryExportModal / generateItineraryPDF / buildEditorHTML）
+// =========================================
+function esc(s) { return escapeHtml(s || ''); }
+function showItineraryExportModal() {
+  const hasAnyResults = days.some(d => d.results.length > 0);
+  if (!hasAnyResults) { showToast('先に移動時間を計算してください', 'error'); return; }
+  const today = new Date().toISOString().slice(0, 10);
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.innerHTML = `
+    <div class="modal-title">📋 お客様用行程表の作成</div>
+    <div class="modal-subtitle">旅行情報を入力してください（行程表のヘッダーに表示されます）</div>
+    <div class="manual-input-group">
+      <div class="manual-input-row"><label>旅行会社名</label><input class="manual-input" id="expCompany" placeholder="例: ○○観光株式会社" /></div>
+      <div class="manual-input-row"><label>ツアー名</label><input class="manual-input" id="expTourName" placeholder="例: 北海道満喫3日間の旅" /></div>
+      <div class="manual-input-row"><label>初日の日付</label><input class="manual-input" id="expDate" type="date" value="${today}" style="font-family:'DM Mono',monospace;" /></div>
+      <div class="manual-input-row"><label>担当者</label><input class="manual-input" id="expStaff" placeholder="例: 添乗員 山田太郎" /></div>
+      <div class="manual-input-row"><label>備考</label><input class="manual-input" id="expNote" placeholder="例: 昼食は12:00頃を予定" /></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-modal btn-modal-cancel" id="expCancel">キャンセル</button>
+      <button class="btn-modal btn-modal-confirm" id="expGenerate">行程表を作成</button>
+    </div>`;
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+  modal.querySelector('#expCancel').addEventListener('click', () => overlay.remove());
+  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+  modal.querySelector('#expGenerate').addEventListener('click', () => {
+    const info = {
+      company: modal.querySelector('#expCompany').value.trim(),
+      tourName: modal.querySelector('#expTourName').value.trim(),
+      date: modal.querySelector('#expDate').value,
+      staff: modal.querySelector('#expStaff').value.trim(),
+      note: modal.querySelector('#expNote').value.trim()
+    };
+    overlay.remove();
+    generateItineraryPDF(info);
+  });
+}
+
+function generateItineraryPDF(info) {
+  const modeLabel = routeMode === 'highway' ? '最短経路（高速利用）' : '一般道優先';
+  function mkDate(base, off) {
+    if (!base) return '';
+    const d = new Date(base); d.setDate(d.getDate() + off);
+    const w = ['日','月','火','水','木','金','土'];
+    return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+w[d.getDay()]+'）';
+  }
+
+  // 全日分のデータを生成
+  const allDays = [];
+  days.forEach((day, di) => {
+    const named = day.spots.filter(s => s.name.trim());
+    const results = day.results;
+    const startTimeStr = day.startTime || '08:00';
+    const [sH, sM] = startTimeStr.split(':').map(Number);
+    let cur = sH * 60 + sM;
+    let rws = [], rn = 1;
+    named.forEach((sp, i) => {
+      const a = fmtTime(cur), dp = fmtTime(cur + sp.stay);
+      rws.push({type:'spot',num:String(rn++),arrive:a,depart:dp,name:sp.name,detail:sp.stay+'分',distance:'—'});
+      cur += sp.stay;
+      if (i < results.length && !results[i].error) {
+        const r = results[i], mm = roundUp5(r.duration);
+        rws.push({type:'bus',num:'',arrive:fmtTime(cur),depart:fmtTime(cur+mm),name:r.from.name+' → '+r.to.name,detail:fmtDur(r.duration),distance:r.distanceText,tollway:r.tollway||'',toll:r.toll||0,entryIC:r.entryIC||'',exitIC:r.exitIC||''});
+        cur += mm;
+      }
+    });
+    if (rws.length > 0) {
+      allDays.push({dayNum: di + 1, dateStr: mkDate(info.date, di), rows: rws, hotels: day.hotels || []});
+    }
+  });
+
+  if (allDays.length === 0) {
+    showToast('計算済みの日程がありません', 'error');
+    return;
+  }
+
+  const dateStr = mkDate(info.date, 0);
+  const initData = {
+    info: info, dateStr: dateStr, modeLabel: modeLabel,
+    startTime: days[0].startTime || '08:00', endTime: '',
+    vehicleClass: 'large',
+    days: allDays
+  };
+  const editorHTML = buildEditorHTML(initData);
+  const blob = new Blob([editorHTML], {type:'text/html;charset=utf-8'});
+  window.open(URL.createObjectURL(blob), '_blank');
+}
+
+function buildEditorHTML(data) {
+  const dj = JSON.stringify(data).replace(/</g,'\\u003c').replace(/>/g,'\\u003e');
+  const S = 'sc'+'ript';
+  return `<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8">
+<title>行程表 - ${escapeHtml(data.info.tourName||'バス行程')}</title>
+<style>
+@page{size:A4;margin:14mm 10mm}*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans JP","Meiryo",sans-serif;color:#1a1a1a;font-size:10pt;line-height:1.5;background:#e8ecf0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:210mm;margin:20px auto;padding:18mm 14mm;background:#fff;box-shadow:0 2px 20px rgba(0,0,0,.12);position:relative}
+.toolbar{position:fixed;top:0;left:0;right:0;z-index:100;background:#1a5276;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:8px 20px;box-shadow:0 2px 12px rgba(0,0,0,.2)}
+.toolbar-left{display:flex;align-items:center;gap:14px}.toolbar-title{font-weight:700;font-size:14px}.toolbar-hint{font-size:11px;color:rgba(255,255,255,.6)}
+.tb-btn{padding:7px 18px;border-radius:6px;border:none;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .2s}
+.tb-btn-print{background:#f0c040;color:#1a1a1a}.tb-btn-print:hover{background:#e6b530}
+.tb-btn-sec{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.3)}.tb-btn-sec:hover{background:rgba(255,255,255,.25)}.tb-btn-sec.active{background:#27ae60;border-color:#27ae60}
+.toolbar-btns{display:flex;gap:6px;flex-wrap:wrap}
+body.edit-mode [contenteditable="true"]{outline:1px dashed rgba(26,82,118,.2);outline-offset:1px;border-radius:2px}
+body.edit-mode [contenteditable="true"]:focus{outline:2px solid #2980b9;background:#eaf2f8}
+body.edit-mode [contenteditable="true"]:hover{background:#f5f9fc}
+body:not(.edit-mode) [contenteditable="true"]{outline:none}
+.td-act{width:130px;white-space:nowrap;text-align:center;padding:2px 3px!important;vertical-align:middle}
+body:not(.edit-mode) .td-act{display:none}
+.rb{display:inline-block;padding:2px 5px;margin:1px;border:none;border-radius:3px;cursor:pointer;font-size:8.5px;font-family:inherit;font-weight:600;transition:all .15s}
+.rb-del{background:#fde8e8;color:#c0392b}.rb-del:hover{background:#f5b7b1}
+.rb-sp{background:#e8f4fd;color:#1a5276}.rb-sp:hover{background:#d0e8f7}
+.rb-mv{background:#e8f8ef;color:#1e7e46}.rb-mv:hover{background:#c8f0d8}
+.rb-tr{background:#fff3e0;color:#e65100}.rb-tr:hover{background:#ffe0b2}
+.header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;padding-bottom:10px;border-bottom:3px double #1a5276}
+.header-left{flex:1}.header-title{font-size:20pt;font-weight:900;color:#1a5276;letter-spacing:2px;margin-bottom:2px}
+.header-tour{font-size:14pt;font-weight:700;color:#2c3e50;margin-bottom:4px}
+.header-right{text-align:right;font-size:9pt;color:#555;line-height:1.7}.company-name{font-size:11pt;font-weight:700;color:#1a5276}
+.dh{background:#1a5276;color:#fff;padding:8px 14px;font-size:11pt;font-weight:700;border-radius:4px 4px 0 0;margin-top:16px;display:flex;justify-content:space-between;align-items:center}
+.da{display:flex;gap:4px}body:not(.edit-mode) .da{display:none}
+.it{width:100%;border-collapse:collapse;font-size:9.5pt;margin-bottom:0}
+.it th{background:#2c6e91;color:#fff;padding:6px 8px;text-align:center;font-size:8pt;font-weight:600;letter-spacing:.5px;border:1px solid #1a5276}
+.it td{padding:7px 8px;border:1px solid #ccc;vertical-align:middle}
+.it tbody tr:nth-child(even) td{background:#fafbfc}
+.td-n{text-align:center;font-weight:700;color:#1a5276;width:28px}
+.td-t{text-align:center;font-family:"Courier New",monospace;font-weight:600;width:48px;font-size:10pt}
+.td-p{font-weight:600;font-size:10pt}.td-s{text-align:center;width:60px;color:#555}.td-i{text-align:center;width:34px;font-size:13pt}
+.mr td{background:#eef5f0!important;color:#2d6a4f;font-size:8.5pt;padding:5px 8px}
+.rr td{background:#eef0f8!important;color:#1a3a7a;font-size:8.5pt;padding:5px 8px}
+.pr td{background:#f5eef8!important;color:#5a1a7a;font-size:8.5pt;padding:5px 8px}
+.or td{background:#f8f3ee!important;color:#7a5a1a;font-size:8.5pt;padding:5px 8px}
+.sr{display:flex;gap:14px;margin:14px 0 10px}.sb{flex:1;padding:8px 12px;background:#f7f9fb;border:1px solid #ddd;border-radius:4px;text-align:center}
+.sb-l{font-size:7.5pt;color:#888;font-weight:600}.sb-v{font-size:13pt;font-weight:900;color:#1a5276}
+.footer{margin-top:14px;padding-top:10px;border-top:1px solid #ccc}.fn{font-size:8.5pt;color:#666;line-height:1.6;margin-bottom:6px}.fn b{color:#444}
+.disc{font-size:7.5pt;color:#999;text-align:center;margin-top:12px;padding-top:8px;border-top:1px dotted #ccc}
+.ht{width:100%;border-collapse:collapse;font-size:9.5pt;margin:14px 0 0}
+.ht th{background:#8b6914;color:#fff;padding:6px 8px;text-align:center;font-size:8pt;font-weight:600;border:1px solid #7a5c10}
+.ht td{padding:7px 8px;border:1px solid #ccc;vertical-align:middle}
+.ht-label{font-size:8pt;color:#8b6914;font-weight:600}
+.ht-section{margin-top:16px;margin-bottom:4px}
+.ht-title{font-size:10pt;font-weight:700;color:#8b6914;margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.ht-add{display:flex;gap:4px;margin-top:6px}body:not(.edit-mode) .ht-add{display:none}
+@media print{body{background:#fff!important;margin:0}.page{max-width:none;box-shadow:none;margin:0;padding:14mm 10mm}.toolbar,.no-print{display:none!important}.td-act{display:none!important}.da{display:none!important}[contenteditable="true"]{outline:none!important}}
+</style></head>
+<body class="edit-mode">
+<div class="toolbar no-print">
+<div class="toolbar-left"><div class="toolbar-title">📋 行程表エディタ</div><div class="toolbar-hint">全セル編集可 ／ 行追加・削除 ／ 日程追加 ／ 鉄道・航空機の行も追加可</div></div>
+<div class="toolbar-btns">
+<button class="tb-btn tb-btn-sec active" onclick="toggleEdit(this)">✏️ 編集モード</button>
+<button class="tb-btn tb-btn-sec" onclick="addDay()">＋ 日程追加</button>
+<button class="tb-btn tb-btn-print" onclick="window.print()">🖨 PDF保存 / 印刷</button>
+</div></div>
+<div style="height:52px" class="no-print"></div>
+<div class="page" id="P"></div>
+<`+S+`>
+var D=${dj};
+function esc(s){return(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+function toggleEdit(b){var on=document.body.classList.toggle("edit-mode");b.textContent=on?"✏️ 編集モード":"👁 閲覧モード";b.classList.toggle("active",on)}
+var IC={spot:"📍",bus:"🚌",train:"🚃",plane:"✈️",ship:"🚢",taxi:"🚕",walk:"🚶",other:"🔹"};
+var RC={spot:"",bus:"mr",train:"rr",plane:"pr",ship:"or",taxi:"or",walk:"or",other:"or"};
+function bR(di,ri,r){var c=RC[r.type]||"",ic=IC[r.type]||"🔹",h='<tr class="'+c+'">';
+h+='<td class="td-n" contenteditable="true">'+esc(String(r.num))+'</td>';
+h+='<td class="td-i">'+ic+'</td>';
+h+='<td class="td-t" contenteditable="true">'+esc(r.arrive)+'</td>';
+h+='<td class="td-t" contenteditable="true">'+esc(r.depart)+'</td>';
+h+='<td class="td-p" contenteditable="true">'+esc(r.name)+'</td>';
+h+='<td class="td-s" contenteditable="true">'+esc(r.detail)+'</td>';
+h+='<td class="td-s" contenteditable="true">'+esc(r.distance)+'</td>';
+h+='<td class="td-act no-print">';
+h+='<button class="rb rb-del" onclick="dR('+di+','+ri+')">✕</button>';
+h+='<button class="rb rb-sp" onclick="iR('+di+','+ri+',\\'spot\\')">＋観光</button>';
+h+='<button class="rb rb-mv" onclick="iR('+di+','+ri+',\\'bus\\')">＋バス</button>';
+h+='<button class="rb rb-tr" onclick="iR('+di+','+ri+',\\'train\\')">＋鉄道</button>';
+h+='<button class="rb rb-tr" onclick="iR('+di+','+ri+',\\'plane\\')">＋航空</button>';
+h+='<button class="rb rb-tr" onclick="iR('+di+','+ri+',\\'ship\\')">＋船</button>';
+h+='</td></tr>';return h}
+function render(){var I=D.info,h="";
+h+='<div class="header"><div class="header-left"><div class="header-title" contenteditable="true">行 程 表</div>';
+h+='<div class="header-tour" contenteditable="true">'+esc(I.tourName||"ツアー名を入力")+'</div></div>';
+h+='<div class="header-right"><div class="company-name" contenteditable="true">'+esc(I.company||"旅行会社名")+'</div>';
+h+='<div contenteditable="true">'+esc(I.staff||"担当者名")+'</div>';
+h+='<div contenteditable="true">'+(D.dateStr?"作成日: "+esc(D.dateStr):"作成日: ____年__月__日")+'</div></div></div>';
+D.days.forEach(function(day,di){
+h+='<div class="dh"><span contenteditable="true">第'+day.dayNum+'日目　'+esc(day.dateStr||"")+'</span>';
+h+='<span class="da">';
+if(D.days.length>1)h+='<button class="rb rb-del" onclick="rmD('+di+')">この日を削除</button>';
+h+='</span></div>';
+h+='<table class="it"><thead><tr><th style="width:28px">No.</th><th style="width:34px"></th><th style="width:48px">到着</th><th style="width:48px">出発</th><th>行程内容</th><th style="width:60px">所要/滞在</th><th style="width:55px">距離</th>';
+h+='<th class="td-act no-print" style="width:130px;background:#0e3a5c">操作</th></tr></thead><tbody>';
+h+='<tr class="no-print" style="background:transparent;"><td colspan="7" style="border:none;padding:2px 8px;text-align:left;font-size:8.5px;">';
+h+='<button class="rb rb-sp" onclick="iR('+di+',-1,\\'spot\\')">＋観光</button>';
+h+='<button class="rb rb-mv" onclick="iR('+di+',-1,\\'bus\\')">＋バス</button>';
+h+='<button class="rb rb-tr" onclick="iR('+di+',-1,\\'train\\')">＋鉄道</button>';
+h+='<button class="rb rb-tr" onclick="iR('+di+',-1,\\'plane\\')">＋航空</button>';
+h+='<button class="rb rb-tr" onclick="iR('+di+',-1,\\'ship\\')">＋船</button>';
+h+='<span style="color:#888;margin-left:4px;">← 先頭に追加</span>';
+h+='</td><td class="td-act no-print"></td></tr>';
+day.rows.forEach(function(r,ri){h+=bR(di,ri,r)});
+h+='</tbody></table>'});
+// 高速料金セクション
+var allT=[];D.days.forEach(function(day){day.rows.forEach(function(r){if(r.toll>0||r.tollway||r.entryIC||r.exitIC){allT.push({day:day.dayNum,tollway:r.tollway||"",toll:r.toll||0,name:r.name||"",entryIC:r.entryIC||"",exitIC:r.exitIC||""})}})});
+h+='<div class="ht-section" id="tollSection">';
+h+='<div class="ht-title">🛣 高速道路利用料金 <button class="rb rb-del no-print" onclick="toggleSection(\\'tollSection\\')" style="margin-left:8px;font-size:9px;">非表示</button></div>';
+h+='<div id="tollVcRow" style="font-size:9pt;color:#666;margin-bottom:6px;">車種区分: <select id="vcSel" style="font-size:9pt;padding:2px 6px;" onchange="document.getElementById(\\'vcLabel\\').textContent=this.options[this.selectedIndex].text"><option value="normal">普通車</option><option value="medium">中型車</option><option value="large" selected>大型車</option><option value="special">特大車</option></select> <span id="vcLabel" style="font-weight:600;color:#8b6914;">大型車</span></div>';
+h+='<table class="ht" id="tollTable"><thead><tr><th style="width:50px">日</th><th style="width:75px">乗車IC</th><th style="width:75px">降車IC</th><th>高速道路名</th><th style="width:75px">料金</th><th class="td-act no-print" style="width:30px;background:#7a5c10"></th></tr></thead><tbody id="tollBody">';
+if(allT.length>0){var tTotal=0;allT.forEach(function(t){tTotal+=t.toll;
+h+='<tr><td class="ht-label" contenteditable="true" style="white-space:nowrap;">'+t.day+'日目</td>';
+h+='<td contenteditable="true" style="font-size:8.5pt;">'+esc(t.entryIC)+'</td>';
+h+='<td contenteditable="true" style="font-size:8.5pt;">'+esc(t.exitIC)+'</td>';
+h+='<td contenteditable="true" style="font-size:8.5pt;">'+esc(t.tollway)+'</td>';
+h+='<td contenteditable="true" style="text-align:right;font-family:monospace;">¥'+t.toll.toLocaleString()+'</td>';
+h+='<td class="td-act no-print"><button class="rb rb-del" onclick="delTblRow(this)">✕</button></td></tr>'});
+h+='<tr id="tollTotalRow" style="background:#f7f3e8;font-weight:700;"><td colspan="4" style="text-align:right;border:1px solid #ccc;padding:6px 8px;">合計</td>';
+h+='<td style="text-align:right;font-family:monospace;border:1px solid #ccc;padding:6px 8px;color:#8b6914;" contenteditable="true">¥'+tTotal.toLocaleString()+'</td><td class="td-act no-print"></td></tr>'
+}else{h+='<tr><td class="ht-label" contenteditable="true" style="white-space:nowrap;">—</td><td contenteditable="true"></td><td contenteditable="true"></td><td contenteditable="true"></td><td contenteditable="true" style="text-align:right;">¥0</td><td class="td-act no-print"><button class="rb rb-del" onclick="delTblRow(this)">✕</button></td></tr>';
+h+='<tr id="tollTotalRow" style="background:#f7f3e8;font-weight:700;"><td colspan="4" style="text-align:right;border:1px solid #ccc;padding:6px 8px;">合計</td><td style="text-align:right;font-family:monospace;border:1px solid #ccc;padding:6px 8px;color:#8b6914;" contenteditable="true">¥0</td><td class="td-act no-print"></td></tr>'}
+h+='</tbody></table>';
+h+='<div class="ht-add no-print"><button class="rb rb-sp" onclick="addTollRow()">＋ 区間を追加</button></div>';
+h+='</div>';
+// 宿泊施設セクション
+var allH=[];D.days.forEach(function(day){if(day.hotels&&day.hotels.length>0){day.hotels.forEach(function(ht){allH.push({name:ht.name||"",address:ht.address||"",tel:ht.tel||"",nights:ht.nights||1,dayStart:day.dayNum})})}});
+h+='<div class="ht-section" id="hotelSection">';
+h+='<div class="ht-title">🏨 宿泊施設 <button class="rb rb-del no-print" onclick="toggleSection(\\'hotelSection\\')" style="margin-left:8px;font-size:9px;">非表示</button></div>';
+if(allH.length>0){
+h+='<table class="ht" id="hotelTable"><thead><tr><th style="width:60px">泊数</th><th>施設名</th><th>住所</th><th style="width:90px">電話番号</th><th class="td-act no-print" style="width:30px;background:#8b6914"></th></tr></thead><tbody id="hotelBody">';
+allH.forEach(function(ht,hi){
+var nl=ht.dayStart+"日目";if(ht.nights>1)nl=ht.dayStart+"〜"+(ht.dayStart+ht.nights-1)+"日目（"+ht.nights+"連泊）";
+h+='<tr><td class="ht-label" contenteditable="true">'+esc(nl)+'</td>';
+h+='<td contenteditable="true">'+esc(ht.name)+'</td>';
+h+='<td contenteditable="true" style="font-size:8.5pt;">'+esc(ht.address)+'</td>';
+h+='<td contenteditable="true" style="font-size:9pt;">'+esc(ht.tel)+'</td>';
+h+='<td class="td-act no-print"><button class="rb rb-del" onclick="delTblRow(this)">✕</button></td></tr>'});
+h+='</tbody></table>'
+}else{h+='<table class="ht" id="hotelTable"><thead><tr><th style="width:60px">泊数</th><th>施設名</th><th>住所</th><th style="width:90px">電話番号</th><th class="td-act no-print" style="width:30px;background:#8b6914"></th></tr></thead><tbody id="hotelBody">';
+h+='<tr><td class="ht-label" contenteditable="true">1日目泊</td><td contenteditable="true"></td><td contenteditable="true"></td><td contenteditable="true"></td><td class="td-act no-print"><button class="rb rb-del" onclick="delTblRow(this)">✕</button></td></tr>';
+h+='</tbody></table>'}
+h+='<div class="ht-add no-print"><button class="rb rb-sp" onclick="addHtRow()">＋ 宿泊施設を追加</button></div>';
+h+='</div>';
+h+='<div class="footer"><div class="fn" contenteditable="true"><b>備考:</b> '+esc(I.note||"ここに備考を入力できます")+'</div>';
+h+='<div class="fn" contenteditable="true"><b>ご注意:</b> 記載の移動時間は想定所要時間です。道路状況・天候・運行状況等により前後する場合がございます。</div>';
+h+='<div class="disc" contenteditable="true">この行程表は計画用の概算です。実際の運行は当日の状況に応じて変更となる場合がございます。</div></div>';
+document.getElementById("P").innerHTML=h}
+function saveEdits(){
+// 行程テーブルの編集内容をDATAに書き戻す
+var tables=document.querySelectorAll("table.it");
+tables.forEach(function(tbl,di){
+if(di>=D.days.length)return;
+var trs=tbl.querySelectorAll("tbody tr");
+var ri=0;
+trs.forEach(function(tr){
+if(tr.classList.contains("no-print"))return;
+if(ri>=D.days[di].rows.length)return;
+var tds=tr.querySelectorAll("td:not(.td-act)");
+if(tds.length>=7){
+var r=D.days[di].rows[ri];
+r.num=tds[0].textContent.trim();
+// tds[1] is icon
+r.arrive=tds[2].textContent.trim();
+r.depart=tds[3].textContent.trim();
+r.name=tds[4].textContent.trim();
+r.detail=tds[5].textContent.trim();
+r.distance=tds[6].textContent.trim();
+}
+ri++;
+});
+});
+// ヘッダー編集内容を保存
+var htitle=document.querySelector(".header-tour");
+if(htitle)D.info.tourName=htitle.textContent.trim();
+var hcomp=document.querySelector(".company-name");
+if(hcomp)D.info.company=hcomp.textContent.trim();
+// 備考を保存
+var fns=document.querySelectorAll(".fn");
+if(fns.length>0)D.info.note=fns[0].textContent.replace(/^備考[:：]\s*/,"").trim();
+}
+function dR(di,ri){saveEdits();if(D.days[di].rows.length<=1)return;D.days[di].rows.splice(ri,1);render()}
+function iR(di,ri,t){saveEdits();var L={spot:"観光地名を入力",bus:"出発地 → 到着地",train:"乗車駅 → 下車駅",plane:"出発空港 → 到着空港",ship:"出発港 → 到着港",taxi:"乗車地 → 降車地",walk:"徒歩移動",other:"内容を入力"};
+var nr={type:t,num:"",arrive:"--:--",depart:"--:--",name:L[t]||"入力",detail:"--分",distance:"—"};
+if(ri<0){D.days[di].rows.unshift(nr)}else{D.days[di].rows.splice(ri+1,0,nr)}render()}
+function addDay(){saveEdits();var n=D.days.length+1,ds="";if(D.info.date){var d=new Date(D.info.date);d.setDate(d.getDate()+n-1);var w=["日","月","火","水","木","金","土"];ds=d.getFullYear()+"年"+(d.getMonth()+1)+"月"+d.getDate()+"日（"+w[d.getDay()]+"）"}
+D.days.push({dayNum:n,dateStr:ds,rows:[{type:"spot",num:"1",arrive:"--:--",depart:"--:--",name:"観光地名を入力",detail:"--分",distance:"—"}]});render()}
+function rmD(di){saveEdits();if(D.days.length<=1)return;if(!confirm("第"+D.days[di].dayNum+"日目を削除しますか？"))return;D.days.splice(di,1);D.days.forEach(function(d,i){d.dayNum=i+1});render()}
+function addHtRow(){var tb=document.getElementById("hotelBody");if(!tb)return;var tr=document.createElement("tr");tr.innerHTML='<td class="ht-label" contenteditable="true">__日目泊</td><td contenteditable="true"></td><td contenteditable="true"></td><td contenteditable="true"></td><td class="td-act no-print"><button class="rb rb-del" onclick="delTblRow(this)">✕</button></td>';tb.appendChild(tr)}
+function addTollRow(){var total=document.getElementById("tollTotalRow");var tb=document.getElementById("tollBody");if(!tb)return;var tr=document.createElement("tr");tr.innerHTML='<td class="ht-label" contenteditable="true" style="white-space:nowrap;">__日目</td><td contenteditable="true"></td><td contenteditable="true"></td><td contenteditable="true"></td><td contenteditable="true" style="text-align:right;font-family:monospace;">¥0</td><td class="td-act no-print"><button class="rb rb-del" onclick="delTblRow(this)">✕</button></td>';if(total){tb.insertBefore(tr,total)}else{tb.appendChild(tr)}}
+function delTblRow(btn){var tr=btn.closest("tr");if(tr&&tr.id!=="tollTotalRow")tr.remove()}
+function toggleSection(id){var el=document.getElementById(id);if(!el)return;var hidden=el.dataset.hidden==="1";var tables=el.querySelectorAll("table");var adds=el.querySelectorAll(".ht-add");var vcRow=el.querySelector("#tollVcRow");if(hidden){el.dataset.hidden="0";tables.forEach(function(t){t.style.display=""});adds.forEach(function(a){a.style.display=""});if(vcRow)vcRow.style.display="";var btn=el.querySelector(".ht-title .rb-del");if(btn)btn.textContent="非表示"}else{el.dataset.hidden="1";tables.forEach(function(t){t.style.display="none"});adds.forEach(function(a){a.style.display="none"});if(vcRow)vcRow.style.display="none";var btn=el.querySelector(".ht-title .rb-del");if(btn)btn.textContent="表示する"}}
+render();
+</`+S+`></body></html>`;
+}
+</script>
+</body>
+</html>
